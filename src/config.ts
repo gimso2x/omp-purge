@@ -27,6 +27,8 @@ export interface PurgeConfig {
   rolePrompts: Record<string, string>;
   /** role → 模型 id 子串 的映射，用于从 ctx.model 反推 role。 */
   modelRoles: Record<string, string>;
+  /** 仅在当前模型匹配这些子串（忽略大小写）时启用；空数组表示全部模型。 */
+  onlyModels: string[];
   /** 是否附上「能力选用协议」段。 */
   capabilityProtocol: boolean;
   /** 网络门禁开关。 */
@@ -55,6 +57,7 @@ export const DEFAULT_CONFIG: PurgeConfig = {
   source: "chain",
   rolePrompts: {},
   modelRoles: {},
+  onlyModels: [],
   capabilityProtocol: true,
   gate: true,
   verbose: false,
@@ -73,6 +76,13 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 
 function normalizeBool(value: unknown, fallback: boolean): boolean {
   return typeof value === "boolean" ? value : fallback;
+}
+
+function normalizeStringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((v) => (typeof v === "string" ? v.trim() : ""))
+    .filter((v) => v.length > 0);
 }
 
 function normalizeAppendPosition(value: unknown, fallback: AppendPosition = "after"): AppendPosition {
@@ -141,5 +151,6 @@ export function loadConfig(cwd: string): PurgeConfig {
       ...(isPlainObject(user.modelRoles) ? user.modelRoles : {}),
       ...(isPlainObject(project.modelRoles) ? project.modelRoles : {}),
     },
+    onlyModels: normalizeStringList(raw.onlyModels),
   };
 }

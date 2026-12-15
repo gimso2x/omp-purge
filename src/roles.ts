@@ -25,6 +25,27 @@ function modelIdOf(model: unknown): string {
   return String(m.id || m.name || m.model || "").toLowerCase();
 }
 
+function modelIdentityText(model: unknown): string {
+  const m = (model || {}) as MinimalModel;
+  return [m.provider, m.id, m.name, m.model]
+    .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+    .join("/")
+    .toLowerCase();
+}
+
+export function matchesOnlyModels(
+  ctx: { model?: unknown } | null | undefined,
+  onlyModels?: readonly string[],
+): boolean {
+  if (!onlyModels || onlyModels.length === 0) return true;
+  const hay = modelIdentityText(ctx?.model);
+  if (!hay) return false;
+  return onlyModels.some((needle) => {
+    const n = String(needle || "").trim().toLowerCase();
+    return n.length > 0 && hay.includes(n);
+  });
+}
+
 export function resolveRole(ctx: { model?: unknown } | null | undefined, cfg: PurgeConfig): Role {
   const id = modelIdOf(ctx?.model);
   if (id) {

@@ -237,7 +237,14 @@ function sleepSync(ms) {
   }
 }
 
-const OMP_LOG_DIR = path.join(os.homedir(), ".omp", "logs");
+function resolveOmpLogDir() {
+  const agentDir = (process.env.PI_CODING_AGENT_DIR || "").trim();
+  if (agentDir) return path.resolve(agentDir, "..", "logs");
+  const profile = (process.env.OMP_PROFILE || process.env.PI_PROFILE || "").trim();
+  if (profile) return path.join(os.homedir(), ".omp", "profiles", profile, "logs");
+  return path.join(os.homedir(), ".omp", "logs");
+}
+const OMP_LOG_DIR = resolveOmpLogDir();
 
 /**
  * 确定性的机制证据：omp 把扩展日志写进 ~/.omp/logs/omp.<date>.<pid>.log。

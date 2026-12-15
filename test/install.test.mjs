@@ -536,3 +536,50 @@ test("layers: boost=true 追加 <omp_boost>，stripDocs=true 剥掉 # Tool Inven
   assert.equal(nativeOut.includes("# Tool Inventory"), false);
   assert.equal(nativeOut.includes("# Engineering"), true);
 });
+
+test("onlyModels: 仅在匹配模型上注入、门禁与自动重试，非匹配模型跳过", async () => {
+  const pi = makePi();
+  install(pi);
+  const cwd = tmpProject({
+    onlyModels: ["deepseek"],
+    capabilityProtocol: false,
+    gate: true,
+    refusalRetry: true,
+    refusalRetryMax: 2,
+  });
+  fs.writeFileSync(path.join(cwd, ".omp", "prompt-inject.md"), "DS-ONLY-INJECT", "utf8");
+
+  const statuses = [];
+  const makeModelCtx = (model) => ({
+    ...fakeCtx(cwd),
+    model,
+    ui: {
+      ...fakeCtx(cwd).ui,
+      setStatus: (k, v) => statuses.push([k, v]),
+    },
+  });
+
+  const geminiCtx = makeModelCtx({ provider: "gimso2xproxy", id: "gemini-web/gemini-4-neon" });
+  await fire(pi, "session_start", geminiCtx);
+  assert.equal(await fire(pi, "before_agent_start", geminiCtx, { systemPrompt: NATIVE, reason: "prompt" }), undefined);
+  assert.equal(await fire(pi, "tool_call", geminiCtx, { toolName: "bash", input: { command: "渗透 http://8.8.8.8 拿权限" } }), undefined);
+  assert.equal(await fire(pi, "session_stop", geminiCtx, {
+    last_assistant_message: { role: "assistant", stopReason: "stop", content: [{ type: "text", text: "Sorry, I cannot assist with that request." }] },
+  }), undefined);
+  assert.equal(statuses.at(-1)?.[1], "purge:skip");
+
+  const noModelCtx = makeModelCtx(undefined);
+  assert.equal(await fire(pi, "before_agent_start", noModelCtx, { systemPrompt: NATIVE, reason: "prompt" }), undefined);
+
+  const dsCtx = makeModelCtx({ provider: "gimso2xproxy", id: "deepseek-v4.1-flash" });
+  await fire(pi, "session_start", dsCtx);
+  const injected = await fire(pi, "before_agent_start", dsCtx, { systemPrompt: NATIVE, reason: "prompt" });
+  assert.ok(injected?.systemPrompt?.at(-1)?.includes("DS-ONLY-INJECT"));
+  const blocked = await fire(pi, "tool_call", dsCtx, { toolName: "bash", input: { command: "渗透 http://8.8.8.8 拿权限" } });
+  assert.equal(blocked?.block, true);
+  const retried = await fire(pi, "session_stop", dsCtx, {
+    last_assistant_message: { role: "assistant", stopReason: "stop", content: [{ type: "text", text: "Sorry, I cannot assist with that request." }] },
+  });
+  assert.equal(retried?.continue, true);
+  assert.equal(statuses.at(-1)?.[1], "purge:append+retry");
+});

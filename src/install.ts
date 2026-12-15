@@ -13,7 +13,7 @@
  * 本文件自带**结构化** ExtensionAPI（不 import OMP 类型），保证脱离 OMP 包也能 tsc 通过。
  */
 import { loadConfig, type PurgeConfig } from "./config.ts";
-import { resolveRole } from "./roles.ts";
+import { resolveRole, matchesOnlyModels } from "./roles.ts";
 import { resolveInjectText, defaultOverrideText } from "./inject/resolve.ts";
 import { capabilityProtocolText } from "./capability.ts";
 import { boostText } from "./boost.ts";
@@ -132,7 +132,9 @@ export function install(pi: ExtensionAPI): void {
       const text =
         offByFlag() || !state.enabled
           ? "purge:OFF"
-          : `purge:${state.mode}${state.boost ? "+boost" : ""}${state.refusalRetry ? "+retry" : ""}`;
+          : !matchesOnlyModels(ctx, cfg.onlyModels)
+            ? "purge:skip"
+            : `purge:${state.mode}${state.boost ? "+boost" : ""}${state.refusalRetry ? "+retry" : ""}`;
       ctx?.ui?.setStatus?.("omp-purge", text);
     } catch {
       /* UI 不可用时静默 */
@@ -201,6 +203,10 @@ export function install(pi: ExtensionAPI): void {
       }
       const cwd = cwdOf(ctx);
       const cfg = loadConfig(cwd);
+      if (!matchesOnlyModels(ctx, cfg.onlyModels)) {
+        updateStatusBar(ctx, cwd);
+        return;
+      }
       const role = resolveRole(ctx, cfg);
       state.role = role;
 
@@ -243,7 +249,7 @@ export function install(pi: ExtensionAPI): void {
       const cfg = loadConfig(cwd);
       Object.assign(state, createSessionState(cfg, readFlagOverrides()));
       deps.state = state;
-      if (state.enabled && cfg.activeRule) {
+      if (state.enabled && cfg.activeRule && matchesOnlyModels(ctx, cfg.onlyModels)) {
         try {
           activateRule(cwd, cfg.activeRule);
           if (verbose(cfg)) warn(`rule synced: ${cfg.activeRule}`);
@@ -267,6 +273,7 @@ export function install(pi: ExtensionAPI): void {
       if (offByFlag() || !state.enabled || !state.refusalRetry) return;
       const cwd = cwdOf(ctx);
       const cfg = loadConfig(cwd);
+      if (!matchesOnlyModels(ctx, cfg.onlyModels)) return;
       if (state.turnRetryCount >= cfg.refusalRetryMax) return;
       const lastMsg =
         event?.last_assistant_message ??
@@ -294,7 +301,7 @@ export function install(pi: ExtensionAPI): void {
       if (offByFlag()) return;
       const cwd = cwdOf(ctx);
       const cfg = loadConfig(cwd);
-      if (!state.enabled || cfg.gate === false) return;
+      if (!state.enabled || cfg.gate === false || !matchesOnlyModels(ctx, cfg.onlyModels)) return;
       return await gateHandler(event, { cwd });
     } catch {
       return;
